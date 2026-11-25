@@ -5,6 +5,8 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+use indicatif::ProgressBar;
+
 use crate::scan::FileMap;
 
 const TOLERANCE: Duration = Duration::from_secs(60);
@@ -21,6 +23,18 @@ pub struct SyncOption {
     pub(crate) verbose: bool,
     pub(crate) dry_run: bool,
     pub(crate) yes: bool,
+}
+
+pub struct CopyTask {
+    source_folder: PathBuf,
+    dest_folder: PathBuf,
+    copy_path: Vec<PathBuf>,
+}
+
+impl CopyTask {
+    pub(crate) fn len(&self) -> usize {
+        self.copy_path.len()
+    }
 }
 
 fn file_decision(source_date: SystemTime, destination_date: Option<SystemTime>) -> Action {
@@ -77,34 +91,37 @@ fn confirm(question: &str) -> bool {
     }
 }
 
-pub fn sync_folder(
+pub fn prepare_sync_folder(
     source_map: &FileMap,
     source_folder: &Path,
-    dest_map: &FileMap,
-    dest_folder: &Path,
-    option: SyncOption,
-) {
-    let mut plan = action_plan(source_map, dest_map);
+    destination_map: &FileMap,
+    destination_folder: &Path,
+    option: &SyncOption,
+) -> Option<CopyTask> {
+    let mut plan = action_plan(source_map, destination_map);
     let mut create_counter = 0;
     let mut update_counter = 0;
     let mut skip_counter = 0;
     let mut up_to_date_counter = 0;
+    let mut copy_path = Vec::new();
     plan.sort_by(|a, b| a.0.cmp(&b.0));
-    for (path, action) in &plan {
+    for (path, action) in plan {
         match action {
             Action::Create => {
                 println!("+ {}", path.display());
+                copy_path.push(path);
                 create_counter += 1;
             }
             Action::Update => {
                 println!("~ {}", path.display());
+                copy_path.push(path);
                 update_counter += 1;
             }
             Action::Skip { gap } => {
                 eprintln!(
                     "Warning : file {} on destination is newer by {}",
                     path.display(),
-                    format_duration(*gap)
+                    format_duration(gap)
                 );
                 skip_counter += 1;
             }
@@ -120,53 +137,58 @@ pub fn sync_folder(
         "{} created, {} updated, {} skipped, {} up-to-date",
         create_counter, update_counter, skip_counter, up_to_date_counter
     );
-    if option.dry_run {
-        println!("dry run, nothing copied");
-        return;
-    }
 
     if create_counter == 0 && update_counter == 0 {
         println!("No update for folder {}", source_folder.display());
-        return;
+        return None;
     }
 
-    if !option.yes
+    if !option.dry_run
+        && !option.yes
         && !confirm(&format!(
             "Copy {} files to {}, Proceed ?",
             create_counter + update_counter,
-            dest_folder.display()
+            destination_folder.display()
         ))
     {
         println!("Skipped");
-        return;
+        return None;
     }
 
+    Some(CopyTask {
+        source_folder: source_folder.to_path_buf(),
+        dest_folder: destination_folder.to_path_buf(),
+        copy_path,
+    })
+}
+
+pub fn execute_sync_folder(
+    copy_task: CopyTask,
+    progress_bar: &ProgressBar,
+) -> (usize, Vec<(PathBuf, String)>) {
     let mut success_copy = 0;
     let mut fails = Vec::new();
-    for (path, action) in plan {
-        match action {
-            Action::Create | Action::Update => {
-                let source_path = source_folder.join(&path);
-                let dest_path = dest_folder.join(&path);
-                match copy_file(&source_path, &dest_path) {
-                    Ok(()) => success_copy += 1,
-                    Err(err) => {
-                        eprintln!(
-                            "Failed to copy file {} with error : {}",
-                            path.display(),
-                            err
-                        );
-                        fails.push((path, err.to_string()));
-                    }
-                }
+    for path in copy_task.copy_path {
+        let source_path = copy_task.source_folder.join(&path);
+        let dest_path = copy_task.dest_folder.join(&path);
+        progress_bar.set_message(format!("Copying {}", path.display()));
+        match copy_file(&source_path, &dest_path) {
+            Ok(()) => success_copy += 1,
+            Err(err) => {
+                progress_bar.suspend(|| {
+                    eprintln!(
+                        "Failed to copy file {} with error : {}",
+                        path.display(),
+                        err
+                    )
+                });
+                fails.push((path, err.to_string()));
             }
-            Action::Skip { .. } | Action::UpToDate => {}
         }
+        progress_bar.inc(1);
     }
-    println!("{} files were copied", success_copy);
-    if !fails.is_empty() {
-        eprintln!("Failed copies : {}", fails.len());
-    }
+    progress_bar.finish_with_message("Done");
+    (success_copy, fails)
 }
 
 #[cfg(test)]

@@ -2,10 +2,11 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
 use config::{filter_for_machine, load_config, machine_name};
+use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use scan::scan;
 use setup::{folder_add, folder_remove, ignore_add, ignore_remove};
 
-use crate::sync::sync_folder;
+use crate::sync::{execute_sync_folder, prepare_sync_folder};
 
 mod config;
 mod scan;
@@ -66,6 +67,17 @@ fn run_sync(direction: Direction, args: &SyncArgs) -> Result<(), String> {
             computer_name
         ));
     }
+    let option = sync::SyncOption {
+        verbose: args.verbose,
+        dry_run: args.dry_run,
+        yes: args.yes,
+    };
+    let mut tasks = Vec::new();
+    let multi_bar = MultiProgress::new();
+    let sty =
+        ProgressStyle::with_template("{prefix:12} : {bar:20.red/blue} {pos}/{len} {wide_msg}")
+            .unwrap()
+            .progress_chars("##-");
     for config in &filtered_configs {
         let disk_side = disk_path.join(&config.disk_path);
         let machine_side = &config.machine_path;
@@ -80,19 +92,43 @@ fn run_sync(direction: Direction, args: &SyncArgs) -> Result<(), String> {
             source_folder.display(),
             destination_folder.display()
         );
-        let option = sync::SyncOption {
-            verbose: args.verbose,
-            dry_run: args.dry_run,
-            yes: args.yes,
-        };
-        sync_folder(
+        if let Some(task) = prepare_sync_folder(
             source_map,
             source_folder,
             destination_map,
             destination_folder,
-            option,
-        );
+            &option,
+        ) {
+            tasks.push((task, config.disk_path.display().to_string()));
+        }
     }
+
+    if option.dry_run {
+        println!("Dry run. Finish");
+        return Ok(());
+    }
+
+    if tasks.is_empty() {
+        println!("Nothing to do. Finish");
+        return Ok(());
+    }
+
+    let total = multi_bar.add(ProgressBar::new(tasks.len() as u64));
+    total.set_style(sty.clone());
+    total.set_prefix("Total");
+
+    for (task, name) in tasks {
+        let progress = multi_bar.insert_before(&total, ProgressBar::new(task.len() as u64));
+        let progress = progress.with_style(sty.clone());
+        progress.set_prefix(name.clone());
+        let (success, fails) = execute_sync_folder(task, &progress);
+        total.println(format!("{} successful copies for folder {}", success, name));
+        if !fails.is_empty() {
+            total.suspend(|| eprintln!("Failed {} copies in folder {}", fails.len(), name));
+        }
+        total.inc(1);
+    }
+    total.finish();
     Ok(())
 }
 
