@@ -17,7 +17,7 @@ file_sync push E:\        # machine → drive
 - [The `.syncignore` file](#the-syncignore-file)
 - [Commands](#commands)
   - [`push` / `pull`: sync](#push--pull-sync)
-  - [`folder add` / `folder remove`: edit `.filesync`](#folder-add--folder-remove-edit-filesync)
+  - [`folder add` / `folder remove` / `folder list`: manage `.filesync`](#folder-add--folder-remove--folder-list-manage-filesync)
   - [`ignore add` / `ignore remove`: edit `.syncignore`](#ignore-add--ignore-remove-edit-syncignore)
 - [Full example](#full-example)
 - [Good to know](#good-to-know)
@@ -108,7 +108,7 @@ LAPTOP -> Blender -> /home/me/Blender
 - The file can be saved as UTF-8, with or without a BOM, so a file saved with Windows Notepad works.
 - An invalid line stops the program, with a message giving its line number.
 
-You can write this file by hand, or with the [`folder add`](#folder-add--folder-remove-edit-filesync) command, which checks each line.
+You can write this file by hand, or with the [`folder add`](#folder-add--folder-remove--folder-list-manage-filesync) command, which checks each line.
 
 ---
 
@@ -228,11 +228,12 @@ Failed to copy file report.pdf with error : Access is denied. (os error 5)
 Failed copies : 1
 ```
 
-### `folder add` / `folder remove`: edit `.filesync`
+### `folder add` / `folder remove` / `folder list`: manage `.filesync`
 
 ```
 file_sync folder add    <DRIVE> <DRIVE_FOLDER> <MACHINE_FOLDER> [--machine NAME]
 file_sync folder remove <DRIVE> <DRIVE_FOLDER> [--machine NAME]
+file_sync folder list   <DRIVE> [--machine NAME]
 ```
 
 Without `--machine`, the command applies to the **current machine**.
@@ -288,6 +289,27 @@ Only that machine's line is removed: other machines' lines for the same folder, 
 
 Removing a folder from `.filesync` **doesn't delete any file**, on the drive or on the machine.
 
+**Listing the folders of a machine**
+
+Shows, as a table, the folders the machine syncs: their path on the drive, and their path on the machine.
+
+```
+> file_sync folder list E:\
+Configuration for disk E:\ on machine DESKTOP-PC :
+| Disk    | Machine                       |
+| Blender | C:\Users\me\Documents\Blender |
+| Photos  | D:\Photos                     |
+```
+
+With `--machine`, you can check the configuration of another machine without being on it:
+
+```
+> file_sync folder list E:\ --machine LAPTOP
+No configuration to display for machine LAPTOP
+```
+
+`folder list` only reads `.filesync`: it changes nothing. If the file doesn't exist, or contains an invalid line, the command returns the same error as `push` and `pull`.
+
 ### `ignore add` / `ignore remove`: edit `.syncignore`
 
 ```
@@ -324,6 +346,7 @@ First use of an `E:\` drive with two computers.
 
 ```
 file_sync folder add E:\ Blender C:\Users\me\Documents\Blender
+file_sync folder list E:\         # check the configuration
 file_sync ignore add E:\ "*.blend1"
 file_sync ignore add E:\ Thumbs.db
 
@@ -373,7 +396,7 @@ cargo clippy     # static analysis
 | `src/config.rs` | reading and validating `.filesync`, and the machine name |
 | `src/scan.rs` | walking a folder while applying `.syncignore` |
 | `src/sync.rs` | the decisions (create / update / skip), printing the plan, and copying |
-| `src/setup.rs` | the `folder` and `ignore` commands, which edit `.filesync` and `.syncignore` |
+| `src/setup.rs` | the `folder` and `ignore` commands, which read and edit `.filesync` and `.syncignore` |
 
 Each module's tests are in `src/<module>/tests.rs`.
 

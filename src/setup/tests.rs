@@ -357,3 +357,80 @@ fn remove_folder_keeps_invalid_lines() {
         "Invalid line was removed"
     );
 }
+
+#[test]
+fn display_empty_configs() {
+    let result = display_config(&Vec::new());
+    assert_eq!(
+        result.trim(),
+        "| Disk | Machine |",
+        "Unable to display correct empty config"
+    );
+}
+
+#[test]
+fn display_single_config() {
+    let content = format!("{}\n", sync_line("HAL", "Projects", "Projects"));
+    let configs = valid_configs(&content);
+    let result = display_config(&configs);
+    assert_eq!(result.lines().count(), 2, "Failed to display single config");
+}
+
+#[test]
+fn display_multiple_config() {
+    let content = format!(
+        "{}\n{}\n",
+        sync_line("HAL", "Projects", "Projects"),
+        sync_line("HAL", "Project1", "Project1")
+    );
+    let configs = valid_configs(&content);
+    let result = display_config(&configs);
+    assert_eq!(
+        result.lines().count(),
+        3,
+        "Failed to display multiple config"
+    );
+}
+
+#[test]
+fn display_short_path() {
+    let content = format!("{}\n", sync_line("HAL", "a", "b"));
+    let configs = valid_configs(&content);
+    let result = display_config(&configs);
+    let max_len = result.lines().map(|l| l.chars().count()).max().unwrap();
+    assert!(
+        result.lines().all(|l| l.chars().count() == max_len),
+        "Unable to fix all lines to same size in {:?}",
+        result
+    );
+}
+
+#[test]
+fn display_different_length() {
+    let content = format!(
+        "{}\n{}\n",
+        sync_line("HAL", "Projects", "ProjectsHome"),
+        sync_line("HAL", "a", "b")
+    );
+    let configs = valid_configs(&content);
+    let result = display_config(&configs);
+    let max_len = result.lines().map(|l| l.chars().count()).max().unwrap();
+    assert!(
+        result.lines().all(|l| l.chars().count() == max_len),
+        "Unable to fix all lines to same size in {:?}",
+        result
+    );
+}
+
+#[test]
+fn display_with_accents() {
+    let content = format!("{}\n", sync_line("HAL", "Projécts", "Projects"));
+    let configs = valid_configs(&content);
+    let result = display_config(&configs);
+    let max_len = result.lines().map(|l| l.chars().count()).max().unwrap();
+    assert!(
+        result.lines().all(|l| l.chars().count() == max_len),
+        "Unable to fix all lines to same size in {:?}",
+        result
+    );
+}

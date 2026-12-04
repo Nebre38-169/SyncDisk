@@ -1,6 +1,9 @@
+use std::fmt::Write;
 use std::path::Path;
 
-use crate::config::{SEPARATOR, UTF8_BOM, machine_name, parse_line};
+use crate::config::{
+    SEPARATOR, SyncConfig, UTF8_BOM, filter_for_machine, load_config, machine_name, parse_line,
+};
 
 pub fn ignore_add(disk: &Path, pattern: &str) -> Result<(), String> {
     if !disk.is_dir() {
@@ -109,6 +112,26 @@ pub fn folder_remove(disk: &Path, machine: &str, disk_folder: &Path) -> Result<(
         machine,
         sync_path.display()
     );
+    Ok(())
+}
+
+pub fn folder_list(disk: &Path, machine: &str) -> Result<(), String> {
+    if !disk.is_dir() {
+        return Err(format!("{} is not a valid path", disk.display()));
+    }
+    let sync_path = disk.join(".filesync");
+    let config = load_config(&sync_path)?;
+    let config = filter_for_machine(config, machine);
+    if config.is_empty() {
+        println!("No configuration to display for machine {}", machine);
+        return Ok(());
+    }
+    println!(
+        "Configuration for disk {} on machine {} :",
+        disk.display(),
+        machine
+    );
+    print!("{}", display_config(&config));
     Ok(())
 }
 
@@ -224,6 +247,37 @@ fn append_line(mut content: String, line: &str) -> String {
     content.push_str(line);
     content.push('\n');
     content
+}
+
+fn display_config(config: &[SyncConfig]) -> String {
+    let disk_title = "Disk";
+    let machine_title = "Machine";
+    let disk_max_char = config
+        .iter()
+        .map(|c| c.disk_path.display().to_string().chars().count())
+        .max()
+        .unwrap_or(0)
+        .max(disk_title.chars().count());
+    let machine_max_char = config
+        .iter()
+        .map(|c| c.machine_path.display().to_string().chars().count())
+        .max()
+        .unwrap_or(0)
+        .max(machine_title.chars().count());
+    let mut config_tab = format!(
+        "| {:<disk_max_char$} | {:<machine_max_char$} |\n",
+        disk_title, machine_title
+    );
+    for c in config {
+        writeln!(
+            config_tab,
+            "| {:<disk_max_char$} | {:<machine_max_char$} |",
+            c.disk_path.display(),
+            c.machine_path.display()
+        )
+        .unwrap();
+    }
+    config_tab
 }
 
 #[cfg(test)]

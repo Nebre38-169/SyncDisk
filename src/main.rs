@@ -4,7 +4,7 @@ use clap::{Args, Parser, Subcommand};
 use config::{filter_for_machine, load_config, machine_name};
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use scan::scan;
-use setup::{folder_add, folder_remove, ignore_add, ignore_remove};
+use setup::{folder_add, folder_list, folder_remove, ignore_add, ignore_remove};
 
 use crate::sync::{execute_sync_folder, prepare_sync_folder};
 
@@ -25,10 +25,7 @@ fn main() -> Result<(), String> {
                 machine_folder,
                 machine,
             } => {
-                let machine = match machine {
-                    Some(name) => name,
-                    None => machine_name()?,
-                };
+                let machine = get_machine_name(machine)?;
                 folder_add(&disk, &machine, &disk_folder, &machine_folder)?
             }
             FolderAction::Remove {
@@ -36,11 +33,12 @@ fn main() -> Result<(), String> {
                 disk_folder,
                 machine,
             } => {
-                let machine = match machine {
-                    Some(name) => name,
-                    None => machine_name()?,
-                };
+                let machine = get_machine_name(machine)?;
                 folder_remove(&disk, &machine, &disk_folder)?
+            }
+            FolderAction::List { disk, machine } => {
+                let machine = get_machine_name(machine)?;
+                folder_list(&disk, &machine)?;
             }
         },
         Command::Ignore { action } => match action {
@@ -49,6 +47,13 @@ fn main() -> Result<(), String> {
         },
     }
     Ok(())
+}
+
+fn get_machine_name(machine: Option<String>) -> Result<String, String> {
+    match machine {
+        Some(name) => Ok(name),
+        None => machine_name(),
+    }
 }
 
 fn run_sync(direction: Direction, args: &SyncArgs) -> Result<(), String> {
@@ -202,6 +207,14 @@ enum FolderAction {
         ///Folder on disk to sync,
         disk_folder: PathBuf,
         /// Machine name (if not given, use the current one)
+        #[arg(long)]
+        machine: Option<String>,
+    },
+    ///List configuration for a disk
+    List {
+        ///Path to disk to list
+        disk: PathBuf,
+        ///Specify a machine to list configuration for
         #[arg(long)]
         machine: Option<String>,
     },
